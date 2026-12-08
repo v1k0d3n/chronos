@@ -8,6 +8,7 @@ resources:
   - service.yaml
   - deployment.yaml
   - consoleplugin.yaml
+  - networkpolicy.yaml
 
 # Point this at your own registry/tag to deploy an image you built.
 # Override without editing:
