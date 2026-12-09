@@ -25,7 +25,9 @@ environment variable or annotation whose key names a credential, and any string
 shaped like one (private key, JWT, URL with a password, recognisable token) is
 replaced by an empty string. A keyed hash (HMAC under a per-installation key)
 is kept so a diff can say the value changed. A snapshot on its own cannot be
-used to test guesses against a value. Details: OPERATIONS.md, "What is
+used to test guesses against a value. The `ChangeEvent` names the field that
+changed but never quotes a redacted value: its summary reads
+`data.password: changed (redacted)`. Details: OPERATIONS.md, "What is
 redacted".
 
 Each defense holds if the other fails: a reader who somehow gained access to

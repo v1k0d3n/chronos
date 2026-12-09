@@ -172,6 +172,11 @@ A revert leaves exactly those fields out of the apply, so the live value
 survives and everything else is restored; `status.manualStepsRequired` names
 what was left alone.
 
+The `ChangeEvent` for a change to a redacted field still lists the field in
+`changedFields`, but its one-line summary does not quote the values: it reads
+`data.password: changed (redacted)` where an unredacted field reads
+`spec.replicas: 3 -> 0`.
+
 ## Driving Chronos from the CLI
 
 ### See the timeline

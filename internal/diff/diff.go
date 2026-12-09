@@ -14,11 +14,14 @@ See the License for the specific language governing permissions and
 limitations under the License.
 */
 
-// Package diff computes a redaction-safe, human-oriented diff between two
-// versions of a Kubernetes object (as unstructured .Object maps). It reports
-// the list of changed field paths and a one-line summary, deliberately
-// ignoring server-managed noise (status, resourceVersion, managedFields, ...)
-// so the timeline shows only changes a human would care about.
+// Package diff computes a human-oriented diff between two versions of a
+// Kubernetes object (as unstructured .Object maps). It reports the list of
+// changed field paths and a one-line summary, deliberately ignoring
+// server-managed noise (status, resourceVersion, managedFields, ...) so the
+// timeline shows only changes a human would care about.
+//
+// Field paths never carry values. The summary quotes values, so for objects
+// that have not been redacted use Result.SummaryWithholding.
 package diff
 
 import (
@@ -39,8 +42,39 @@ type Result struct {
 	// Parallel to ChangedFields.
 	Changes []Change
 	// Summary is a one-line description, e.g. "spec.replicas: 3 -> 0",
-	// "created", or "deleted".
+	// "created", or "deleted". It quotes values as they were given.
 	Summary string
+
+	// quoted is the change whose values Summary quotes, if any.
+	quoted *Change
+}
+
+// SummaryWithholding is Summary for a diff of objects that were not redacted.
+// If the values Summary quotes lie at or below any of the withheld paths
+// (segments, as in Change.Path), it says only that the field changed:
+// "data.password: changed (redacted)". Otherwise it is Summary unchanged.
+func (r Result) SummaryWithholding(withheld [][]string) string {
+	if r.quoted == nil {
+		return r.Summary
+	}
+	for _, w := range withheld {
+		if hasPrefix(r.quoted.Path, w) {
+			return r.quoted.Field + ": changed (redacted)"
+		}
+	}
+	return r.Summary
+}
+
+func hasPrefix(path, prefix []string) bool {
+	if len(prefix) > len(path) {
+		return false
+	}
+	for i := range prefix {
+		if path[i] != prefix[i] {
+			return false
+		}
+	}
+	return true
 }
 
 // Change is one differing leaf.
@@ -106,7 +140,8 @@ func Compute(old, new map[string]interface{}) Result {
 		fields[i] = c.path
 		structured[i] = Change{Field: c.path, Path: c.segs}
 	}
-	return Result{ChangedFields: fields, Changes: structured, Summary: summarize(changes)}
+	summary, quoted := summarize(changes)
+	return Result{ChangedFields: fields, Changes: structured, Summary: summary, quoted: quoted}
 }
 
 // Top-level fields with special handling in a diff.
@@ -207,19 +242,21 @@ func appendSeg(segs []string, s string) []string {
 	return out
 }
 
-func summarize(changes []change) string {
+// summarize describes changes in one line, and returns the change whose values
+// it quotes, if any.
+func summarize(changes []change) (string, *Change) {
 	// Prefer a scalar-to-scalar change for a readable "path: old -> new".
 	for _, c := range changes {
 		oldStr, oldOK := scalarString(c.old)
 		newStr, newOK := scalarString(c.new)
 		if oldOK && newOK {
-			return fmt.Sprintf("%s: %s -> %s", c.path, oldStr, newStr)
+			return fmt.Sprintf("%s: %s -> %s", c.path, oldStr, newStr), &Change{Field: c.path, Path: c.segs}
 		}
 	}
 	if len(changes) == 1 {
-		return fmt.Sprintf("%s changed", changes[0].path)
+		return fmt.Sprintf("%s changed", changes[0].path), nil
 	}
-	return fmt.Sprintf("%d fields changed", len(changes))
+	return fmt.Sprintf("%d fields changed", len(changes)), nil
 }
 
 // scalarString renders a scalar value and reports whether it was a scalar.

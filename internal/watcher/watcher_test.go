@@ -24,6 +24,7 @@ import (
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 
 	chronosv1alpha1 "github.com/v1k0d3n/chronos/api/v1alpha1"
+	"github.com/v1k0d3n/chronos/internal/diff"
 )
 
 func TestIsControllerActor(t *testing.T) {
@@ -143,5 +144,35 @@ func TestObservedAtNeverReturnsZero(t *testing.T) {
 		if got := observedAt(verb, u); got.IsZero() {
 			t.Errorf("verb %s produced a zero observedAt", verb)
 		}
+	}
+}
+
+// A ChangeEvent's summary is told which fields the snapshots withheld, by the
+// JSON Pointers the redactor recorded. A pointer must be read as one (an
+// annotation key holds a slash, escaped as ~1), and one that cannot be read
+// must withhold every value rather than none.
+func TestSummaryWithholdsWhatSnapshotsRedacted(t *testing.T) {
+	annotated := func(v string) map[string]interface{} {
+		return map[string]interface{}{"metadata": map[string]interface{}{
+			"annotations": map[string]interface{}{"example.com/api-token": v},
+		}}
+	}
+	for _, tc := range []struct {
+		name, pointer string
+		want          string
+	}{
+		{"an escaped pointer", "/metadata/annotations/example.com~1api-token", "metadata.annotations.example.com/api-token: changed (redacted)"},
+		{"a pointer that does not parse", "metadata.annotations", "metadata.annotations.example.com/api-token: changed (redacted)"},
+		{"a pointer elsewhere", "/data/password", "metadata.annotations.example.com/api-token: before -> after"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			snap := &chronosv1alpha1.ResourceSnapshot{Spec: chronosv1alpha1.ResourceSnapshotSpec{
+				Redactions: []chronosv1alpha1.RedactionEntry{{FieldPath: tc.pointer}},
+			}}
+			got := diff.Compute(annotated("before"), annotated("after")).SummaryWithholding(redactedPaths(snap))
+			if got != tc.want {
+				t.Errorf("summary = %q, want %q", got, tc.want)
+			}
+		})
 	}
 }

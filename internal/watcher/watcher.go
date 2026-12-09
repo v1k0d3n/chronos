@@ -388,16 +388,21 @@ func (w *Watcher) record(ctx context.Context, verb string, oldU, newU *unstructu
 	redacted := false
 	beforeName := ""
 	afterName := ""
+	// The diff was taken of the live objects, so its summary can quote any
+	// value in them. The snapshots say which values must not be quoted.
+	var withheld [][]string
 	if oldU != nil {
 		snap, wasRedacted := w.buildSnapshot(oldU, storeNS, fs.Redaction)
 		beforeName = snap.Name
 		redacted = redacted || wasRedacted
+		withheld = append(withheld, redactedPaths(snap)...)
 		w.createRecord(ctx, snap, "snapshot")
 	}
 	if newU != nil {
 		snap, wasRedacted := w.buildSnapshot(newU, storeNS, fs.Redaction)
 		afterName = snap.Name
 		redacted = redacted || wasRedacted
+		withheld = append(withheld, redactedPaths(snap)...)
 		w.createRecord(ctx, snap, "snapshot")
 	}
 
@@ -421,7 +426,7 @@ func (w *Watcher) record(ctx context.Context, verb string, oldU, newU *unstructu
 			Actor:          actor,
 			Source:         chronosv1alpha1.SourceWatch,
 			RiskLevel:      riskLevel,
-			Summary:        result.Summary,
+			Summary:        result.SummaryWithholding(withheld),
 			ChangedFields:  changed,
 			BeforeSnapshot: beforeName,
 			AfterSnapshot:  afterName,
@@ -473,6 +478,20 @@ func (w *Watcher) buildSnapshot(u *unstructured.Unstructured, storeNS string, po
 	}
 	metrics.SnapshotsTotal.WithLabelValues(fmt.Sprintf("%t", wasRedacted)).Inc()
 	return snap, wasRedacted
+}
+
+// redactedPaths lists the fields a snapshot withheld, as path segments. A path
+// that does not parse withholds everything rather than nothing.
+func redactedPaths(snap *chronosv1alpha1.ResourceSnapshot) [][]string {
+	paths := make([][]string, 0, len(snap.Spec.Redactions))
+	for _, r := range snap.Spec.Redactions {
+		segs, err := redact.Split(r.FieldPath)
+		if err != nil {
+			segs = nil // a prefix of every path
+		}
+		paths = append(paths, segs)
+	}
+	return paths
 }
 
 // createRecord creates a Chronos record, treating AlreadyExists as success
