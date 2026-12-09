@@ -1,0 +1,24 @@
+# Only the console fetches the plugin's files: admit it, and nothing else, to
+# the serving port.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: chronos-console-plugin
+  namespace: chronos-system
+  labels:
+    app: chronos-console-plugin
+    app.kubernetes.io/part-of: chronos
+spec:
+  podSelector:
+    matchLabels:
+      app: chronos-console-plugin
+  policyTypes:
+    - Ingress
+  ingress:
+    - from:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: openshift-console
+      ports:
+        - protocol: TCP
+          port: 9443

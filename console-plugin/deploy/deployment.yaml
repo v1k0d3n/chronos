@@ -21,7 +21,8 @@ spec:
         - name: chronos-console-plugin
           # Overridden at deploy time to the internal registry / quay image.
           image: quay.io/bjozsa-redhat/chronos-console-plugin:latest
-          imagePullPolicy: Always
+          # No imagePullPolicy: Kubernetes pulls :latest every time and a
+          # pinned tag or digest only once.
           ports:
             - containerPort: 9443
               protocol: TCP
@@ -31,6 +32,7 @@ spec:
               memory: 50Mi
           securityContext:
             allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
             capabilities:
               drop:
                 - ALL
@@ -42,6 +44,13 @@ spec:
               readOnly: true
               mountPath: /etc/nginx/nginx.conf
               subPath: nginx.conf
+            # The only places nginx writes (see nginx.conf in the ConfigMap);
+            # /var/log/nginx because it opens its built-in error log before
+            # reading the config.
+            - name: tmp
+              mountPath: /tmp
+            - name: nginx-log
+              mountPath: /var/log/nginx
       volumes:
         - name: chronos-console-plugin-cert
           secret:
@@ -51,6 +60,12 @@ spec:
           configMap:
             name: chronos-console-plugin
             defaultMode: 420
+        - name: tmp
+          emptyDir: {}
+        - name: nginx-log
+          emptyDir: {}
+      # Static files only: the plugin never calls the API.
+      automountServiceAccountToken: false
       restartPolicy: Always
       dnsPolicy: ClusterFirst
       securityContext:

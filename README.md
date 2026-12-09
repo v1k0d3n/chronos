@@ -273,7 +273,9 @@ make deploy IMG=$REGISTRY/chronos-operator:latest       # RBAC + the three proce
 ```
 
 **3 — Deploy the console plugin** into `chronos-system`. Its TLS is issued
-automatically by OpenShift's service-serving-cert — no manual certificates.
+automatically by OpenShift's service-serving-cert — no manual certificates. It
+runs with a read-only root filesystem and no ServiceAccount token, and a
+NetworkPolicy admits only the console to it.
 
 ```sh
 # point the manifest at the image you pushed (skip to use the default quay image)
