@@ -133,3 +133,77 @@ func TestCompute_AddedFieldSummary(t *testing.T) {
 		t.Errorf("Summary = %q, want %q", got.Summary, want)
 	}
 }
+
+// A diff of live objects quotes values in its summary. Where a value was
+// withheld from the snapshots, the summary must say the field changed and
+// nothing more; every other summary must stay exactly as it was.
+func TestSummaryWithholding(t *testing.T) {
+	env := func(value string) map[string]interface{} {
+		return map[string]interface{}{"spec": map[string]interface{}{"template": map[string]interface{}{
+			"spec": map[string]interface{}{"containers": []interface{}{map[string]interface{}{
+				"env": []interface{}{map[string]interface{}{"name": "DB_PASSWORD", "value": value}},
+			}}},
+		}}}
+	}
+	annotated := func(value string) map[string]interface{} {
+		return map[string]interface{}{"metadata": map[string]interface{}{
+			"annotations": map[string]interface{}{"example.com/api-token": value},
+		}}
+	}
+	replicas := func(n int64) map[string]interface{} {
+		return map[string]interface{}{"spec": map[string]interface{}{"replicas": n}}
+	}
+	passwordData := func(value string) map[string]interface{} {
+		return map[string]interface{}{"data": map[string]interface{}{"password": value}}
+	}
+	everything := [][]string{nil}
+
+	for _, tc := range []struct {
+		name     string
+		old, new map[string]interface{}
+		withheld [][]string
+		want     string
+	}{{
+		name: "an env var value", old: env("before"), new: env("after"),
+		withheld: [][]string{{"spec", "template", "spec", "containers", "0", "env", "0", "value"}},
+		want:     "spec.template.spec.containers[0].env[0].value: changed (redacted)",
+	}, {
+		name: "an annotation key with dots and a slash", old: annotated("before"), new: annotated("after"),
+		withheld: [][]string{{"metadata", "annotations", "example.com/api-token"}},
+		want:     "metadata.annotations.example.com/api-token: changed (redacted)",
+	}, {
+		name: "a field below a withheld path", old: env("before"), new: env("after"),
+		withheld: [][]string{{"spec", "template"}},
+		want:     "spec.template.spec.containers[0].env[0].value: changed (redacted)",
+	}, {
+		name: "one of several withheld paths", old: passwordData("before"), new: passwordData("after"),
+		withheld: [][]string{{"metadata", "name"}, {"data", "password"}},
+		want:     "data.password: changed (redacted)",
+	}, {
+		name: "an unrelated field keeps its values", old: replicas(3), new: replicas(0),
+		withheld: [][]string{{"data", "password"}},
+		want:     "spec.replicas: 3 -> 0",
+	}, {
+		name: "a path is withheld by segment, not by string prefix", old: passwordData("before"), new: passwordData("after"),
+		withheld: [][]string{{"data", "pass"}},
+		want:     "data.password: before -> after",
+	}, {
+		name: "nothing withheld", old: passwordData("before"), new: passwordData("after"),
+		want: "data.password: before -> after",
+	}, {
+		name: "an empty path withholds everything", old: replicas(3), new: replicas(0),
+		withheld: everything, want: "spec.replicas: changed (redacted)",
+	}, {
+		name: "a create quotes nothing", old: nil, new: passwordData("after"),
+		withheld: everything, want: "created",
+	}, {
+		name: "a delete quotes nothing", old: passwordData("before"), new: nil,
+		withheld: everything, want: "deleted",
+	}} {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := Compute(tc.old, tc.new).SummaryWithholding(tc.withheld); got != tc.want {
+				t.Errorf("SummaryWithholding = %q, want %q", got, tc.want)
+			}
+		})
+	}
+}
